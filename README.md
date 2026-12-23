@@ -2,6 +2,8 @@
 
 OPCDA.NET 기반 OPC Classic Data Access 테스트용 WinForms 클라이언트. 실제 설비에 연결하기 전에 로컬 OPC DA 시뮬레이터에서 검증하기 위한 독립 예제다. 회사 소스, 설비 정보, 상용 DLL은 포함하지 않는다.
 
+OPC-DA 개념과 드라이버 구조에 대한 자세한 설명은 [OPC-DA 실무 정리 문서](docs/OPC-DA_%EC%A0%95%EB%A6%AC.md)를 참고한다.
+
 ## 실행 환경 / 준비
 
 - Windows, Visual Studio 2019 또는 2022의 **.NET 데스크톱 개발** 워크로드
