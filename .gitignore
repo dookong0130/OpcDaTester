@@ -1,0 +1,13 @@
+.vs/
+**/bin/
+**/obj/
+*.user
+*.suo
+*.dll
+*.exe
+*.opf
+*.pdb
+*.msi
+*.log
+*.zip
+*.local.json

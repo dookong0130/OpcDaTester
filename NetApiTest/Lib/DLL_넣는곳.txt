@@ -1,0 +1,3 @@
+﻿NetApiTest 빌드 전 회사에 있는 원본 DLL을 이 폴더에 복사해 주세요.
+필수: OpcNetApi.dll, OpcNetApi.Com.dll, OpcComRcw.dll
+동일 환경의 필요한 종속 DLL도 함께 준비해 주세요.

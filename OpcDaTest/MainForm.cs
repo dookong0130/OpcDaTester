@@ -1,0 +1,582 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+using System.Threading;
+using System.Windows.Forms;
+using System.Web.Script.Serialization;
+using OPCDA.NET;
+
+namespace OpcDaTest
+{
+    public partial class MainForm : Form
+    {
+        private readonly OpcDaDriver _driver;
+        private readonly BusinessMonitor _business = new BusinessMonitor();
+        private readonly HashSet<string> _tags = new HashSet<string>(StringComparer.Ordinal);
+        private readonly Dictionary<string, DataGridViewRow> _rows =
+            new Dictionary<string, DataGridViewRow>(StringComparer.Ordinal);
+        private readonly System.Windows.Forms.Timer _timer = new System.Windows.Forms.Timer();
+        private long _received;
+        private bool _lossSeen;
+        private bool _busy;
+
+        public MainForm()
+        {
+            InitializeComponent();
+            _driver = new OpcDaDriver(Log);
+            _driver.DataChanged += OnDataChanged;
+            cmbSource.Items.AddRange(new object[] { "DEVICE", "CACHE" });
+            cmbSource.SelectedIndex = 0;
+            cmbType.Items.AddRange(new object[] { "Boolean", "Int16", "UInt16", "Int32",
+                "UInt32", "Int64", "UInt64", "Single", "Double", "String", "Byte", "SByte" });
+            cmbType.SelectedIndex = 0;
+
+            // 초기값은 연결만 테스트할 수 있도록 제공한다. 자동 Write는 없다.
+            Shown += (sender, e) => LogEnvironment();
+            _timer.Interval = 50;  // UI 표시 주기이며 OPC UpdateRate와 별개다.
+            _timer.Tick += Timer_Tick;
+            _timer.Start();
+            SetButtons();
+        }
+
+        private void Log(string message)
+        {
+            // 5,000개 이상의 등록 오류 등으로 로그가 계속 커지는 것을 제한한다.
+            if (txtLog.TextLength > 160000)
+            {
+                txtLog.Select(0, 80000);
+                txtLog.SelectedText = "";
+            }
+            txtLog.AppendText(DateTime.Now.ToString("HH:mm:ss.fff") +
+                "  " + message + Environment.NewLine);
+        }
+
+        // 동기 COM 호출은 같은 STA 스레드에서 순차 실행한다.
+        // 테스트 프로그램은 호출이 완료될 때까지 잠시 UI가 멈출 수 있다.
+        private void Run(Action action)
+        {
+            if (_busy)
+            {
+                return;
+            }
+            _busy = true;
+            UseWaitCursor = true;
+            SetButtons();
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                LogException(ex);
+            }
+            finally
+            {
+                _busy = false;
+                UseWaitCursor = false;
+                SetButtons();
+            }
+        }
+
+        private void SetButtons()
+        {
+            bool online = _driver.Connected && !_busy;
+            btnConnect.Enabled = !_driver.Connected && !_busy;
+            txtServer.Enabled = btnConnect.Enabled;
+            btnDisconnect.Enabled = online;
+            btnBrowse.Enabled = online;
+            btnAdd.Enabled = online;
+            btnImport.Enabled = online;
+            btnExport.Enabled = online;
+            btnRead.Enabled = online;
+            btnWrite.Enabled = online && chkEnableWrite.Checked;
+            btnWatchSelected.Enabled = online;
+            btnWatchVisible.Enabled = online;
+            btnStop.Enabled = online && _driver.Watching;
+            chkEnableWrite.Enabled = online;
+            btnEnvironment.Enabled = !_busy;
+            btnComTest.Enabled = !_busy;
+            btnCopyLog.Enabled = !_busy;
+            btnUseEdge.Enabled = online;
+            lblConnection.Text = _driver.Connected ? "CONNECTED" : "DISCONNECTED";
+            lblConnection.ForeColor = _driver.Connected ? Color.DarkGreen : Color.DimGray;
+        }
+
+        private string ItemId()
+        {
+            string id = txtItem.Text.Trim();
+            if (id.Length == 0)
+            {
+                throw new ArgumentException("ItemID를 입력하거나 목록에서 선택하세요.");
+            }
+            return id;
+        }
+
+        private void btnConnect_Click(object sender, EventArgs e)
+        {
+            Run(() =>
+            {
+                if (string.IsNullOrWhiteSpace(txtServer.Text))
+                {
+                    throw new ArgumentException("ProgID를 입력하세요.");
+                }
+                Stopwatch sw = Stopwatch.StartNew();
+                try { _driver.Connect(txtServer.Text.Trim()); }
+                finally { Log("Connect elapsed: " + sw.ElapsedMilliseconds + " ms"); }
+                ClearMonitor();
+                _tags.Clear();
+                RefreshList();
+                Log("Connected. Browse 또는 직접 ItemID를 입력하세요.");
+            });
+        }
+
+        private void btnDisconnect_Click(object sender, EventArgs e)
+        {
+            Run(() =>
+            {
+                try
+                {
+                    _driver.Disconnect();
+                }
+                finally
+                {
+                    ClearMonitor();
+                    _tags.Clear();
+                    RefreshList();
+                    chkEnableWrite.Checked = false;
+                }
+                Log("Disconnected.");
+            });
+        }
+
+        private void btnBrowse_Click(object sender, EventArgs e)
+        {
+            Run(() =>
+            {
+                string[] tags = _driver.Browse();
+                _tags.Clear();
+                _tags.UnionWith(tags);
+                RefreshList();
+                Log("Browse 완료: " + _tags.Count + "개. 감시 등록은 별도 버튼으로 실행.");
+            });
+        }
+
+        private void RefreshList()
+        {
+            // 필터는 클라이언트 화면에서만 적용한다. OPC 서버에는 다시 Browse하지 않는다.
+            string filter = txtFilter.Text.Trim();
+            string[] visible = _tags.Where(tag =>
+                tag.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0)
+                .OrderBy(tag => tag, StringComparer.Ordinal).ToArray();
+            lstTags.BeginUpdate();
+            try
+            {
+                lstTags.Items.Clear();
+                lstTags.Items.AddRange(visible);
+            }
+            finally
+            {
+                lstTags.EndUpdate();
+            }
+            lblCount.Text = "표시 " + visible.Length + " / 전체 " + _tags.Count;
+        }
+
+        private void txtFilter_TextChanged(object sender, EventArgs e)
+        {
+            RefreshList();
+        }
+
+        private void lstTags_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            if (lstTags.SelectedItem != null)
+            {
+                txtItem.Text = lstTags.SelectedItem.ToString();
+            }
+        }
+
+        private void btnAdd_Click(object sender, EventArgs e)
+        {
+            Run(() =>
+            {
+                string id = ItemId();
+                _tags.Add(id);
+                txtFilter.Clear();
+                RefreshList();
+                lstTags.SelectedItem = id;
+            });
+        }
+
+        private void btnImport_Click(object sender, EventArgs e)
+        {
+            Run(() =>
+            {
+                using (OpenFileDialog dlg = new OpenFileDialog())
+                {
+                    dlg.Filter = "JSON tag list (*.json)|*.json";
+                    if (dlg.ShowDialog(this) != DialogResult.OK)
+                    {
+                        return;
+                    }
+                    // 형식: ["Channel.Device.TagA","Channel.Device.TagB"]
+                    // Browse 미지원 서버에서도 정확한 ItemID 목록을 불러올 수 있다.
+                    var serializer = new JavaScriptSerializer();
+                    string[] ids = serializer.Deserialize<string[]>(File.ReadAllText(dlg.FileName));
+                    if (ids == null)
+                    {
+                        throw new InvalidDataException("JSON 문자열 배열을 입력하세요.");
+                    }
+                    _tags.UnionWith(ids.Where(id => !string.IsNullOrWhiteSpace(id))
+                        .Select(id => id.Trim()));
+                    RefreshList();
+                    Log("JSON 태그 목록 가져오기 완료.");
+                }
+            });
+        }
+
+        private void btnExport_Click(object sender, EventArgs e)
+        {
+            Run(() =>
+            {
+                using (SaveFileDialog dlg = new SaveFileDialog())
+                {
+                    dlg.Filter = "JSON tag list (*.json)|*.json";
+                    dlg.FileName = "tags.local.json";
+                    if (dlg.ShowDialog(this) == DialogResult.OK)
+                    {
+                        File.WriteAllText(dlg.FileName,
+                            new JavaScriptSerializer().Serialize(_tags.OrderBy(id => id).ToArray()));
+                        Log("JSON 저장 완료.");
+                    }
+                }
+            });
+        }
+
+        private void btnRead_Click(object sender, EventArgs e)
+        {
+            Run(() =>
+            {
+                lblReadResult.Text = "Read 실패 또는 대기 중 (로그 확인)";
+                TagData data = _driver.Read(ItemId(), cmbSource.SelectedIndex == 1);
+                lblReadResult.Text = data.Source + " : " + TagData.FormatValue(data.Value) +
+                    "  |  " + data.QualityText + "  |  " + TagData.Hex(data.Error);
+                Log("Read 결과: " + lblReadResult.Text);
+                // Read 결과는 별도로 표시하고 구독 값/이전 이벤트를 덮어쓰지 않는다.
+            });
+        }
+
+        private object ParseWriteValue()
+        {
+            string text = txtWrite.Text;
+            var culture = CultureInfo.InvariantCulture;
+            switch (cmbType.Text)
+            {
+                case "Boolean":
+                    if (text.Trim() == "1") { return true; }
+                    if (text.Trim() == "0") { return false; }
+                    return bool.Parse(text.Trim());
+                case "Int16": return short.Parse(text, culture);
+                case "UInt16": return ushort.Parse(text, culture);
+                case "Int32": return int.Parse(text, culture);
+                case "UInt32": return uint.Parse(text, culture);
+                case "Int64": return long.Parse(text, culture);
+                case "UInt64": return ulong.Parse(text, culture);
+                case "Single": return float.Parse(text, culture);
+                case "Double": return double.Parse(text, culture);
+                case "Byte": return byte.Parse(text, culture);
+                case "SByte": return sbyte.Parse(text, culture);
+                default: return text;
+            }
+        }
+
+        private void chkEnableWrite_CheckedChanged(object sender, EventArgs e)
+        {
+            SetButtons();
+        }
+
+        private void btnWrite_Click(object sender, EventArgs e)
+        {
+            Run(() =>
+            {
+                if (!chkEnableWrite.Checked)
+                {
+                    return;
+                }
+                string id = ItemId();
+                object value = ParseWriteValue();
+                if (MessageBox.Show(this, "테스트 설비인지 확인하세요.\n\n" + id +
+                    "\n" + cmbType.Text + " = " + TagData.FormatValue(value) +
+                    "\n\n실제 OPC 서버에 Write 하시겠습니까?", "Write 확인",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2)
+                    != DialogResult.Yes)
+                {
+                    return;
+                }
+                _driver.Write(id, value);
+                Log("Write 요청 완료. 실제 반영은 DEVICE Read로 확인하세요.");
+            });
+        }
+
+        private void StartWatch(string[] ids)
+        {
+            if (ids.Length == 0)
+            {
+                Log("감시할 태그를 선택하세요.");
+                return;
+            }
+            if (ids.Length >= 1000 && MessageBox.Show(this,
+                ids.Length + "개 태그를 " + numRate.Value +
+                "ms로 등록합니다. 등록 중 대기 시간이 길 수 있습니다. 계속할까요?",
+                "대량 감시 확인", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            {
+                return;
+            }
+
+            Run(() =>
+            {
+                try { _driver.StopWatch(); }
+                finally { ClearMonitor(); }
+                _business.EdgeTag = txtEdgeTag.Text.Trim();
+                string[] registered = _driver.StartWatch(ids, (int)numRate.Value);
+                grid.SuspendLayout();
+                try
+                {
+                    foreach (string id in registered)
+                    {
+                        int index = grid.Rows.Add(id, "", "Waiting", "", "", "");
+                        _rows.Add(id, grid.Rows[index]);
+                    }
+                }
+                finally
+                {
+                    grid.ResumeLayout();
+                }
+                Log("감시 시작. 첫 수신은 초기값이며 Rising Edge로 처리하지 않음.");
+            });
+        }
+
+        private void btnWatchSelected_Click(object sender, EventArgs e)
+        {
+            StartWatch(lstTags.SelectedItems.Cast<string>().ToArray());
+        }
+
+        private void btnWatchVisible_Click(object sender, EventArgs e)
+        {
+            StartWatch(lstTags.Items.Cast<string>().ToArray());
+        }
+
+        private void btnStop_Click(object sender, EventArgs e)
+        {
+            Run(() =>
+            {
+                try { _driver.StopWatch(); }
+                finally { ClearMonitor(); }
+                Log("감시 중지. Read/Write 그룹은 연결 상태 유지.");
+            });
+        }
+
+        private void ClearMonitor()
+        {
+            grid.Rows.Clear();
+            _rows.Clear();
+            _business.Reset();
+            _received = 0;
+            _lossSeen = false;
+            lblWatch.Text = "감시 중지";
+        }
+
+        private void Timer_Tick(object sender, EventArgs e)
+        {
+            if (_busy || !_driver.Watching)
+            {
+                return;
+            }
+            try
+            {
+                // 수신 큐에서 일정량만 처리하여 화면 로드와 콜백을 분리한다.
+                _driver.DrainChanges(1000);
+                lblWatch.Text = "수신 " + _received + " | " + _driver.WatchStatus() +
+                    " | Rising " + _business.RisingEdges;
+                if (_driver.HasWatchLoss && !_lossSeen)
+                {
+                    _lossSeen = true;
+                    Log("WARNING: 수신 누락/미매핑 발생. 업무 이벤트는 신뢰할 수 없음. 감시 재시작 필요.");
+                }
+            }
+            catch (Exception ex)
+            {
+                Log("Callback 처리 오류: " + ex.Message);
+                btnStop_Click(sender, e);
+            }
+        }
+
+        private void OnDataChanged(TagData[] datas)
+        {
+            // 드라이버 → 비즈니스 → 화면. 여러 태그가 한 배열로 올라올 수 있다.
+            // Dictionary는 최신값을 관리하고, UI는 초기값/변경값을 구분한다.
+            foreach (TagData data in datas)
+            {
+                DataGridViewRow row;
+                if (!_rows.TryGetValue(data.Name, out row))
+                {
+                    continue;
+                }
+
+                _received++;
+                TagData previous;
+                bool initial = !_business.TryGetLatest(data.Name, out previous);
+                bool edge = _business.Apply(data, !_driver.HasWatchLoss);
+                row.Cells[1].Value = TagData.FormatValue(data.Value);
+                row.Cells[2].Value = data.QualityText;
+                row.Cells[3].Value = TagData.Hex(data.Error);
+                row.Cells[4].Value = data.ReceivedAt.ToString("HH:mm:ss.fff");
+                row.Cells[5].Value = initial ? "Initial" : "Update";
+                row.DefaultCellStyle.ForeColor = data.IsGood ? Color.Black : Color.DarkRed;
+                if (edge && !_driver.HasWatchLoss)
+                {
+                    row.Cells[5].Value = "Rising Edge";
+                    Log("RISING EDGE: " + data.Name + " false -> true");
+                }
+            }
+        }
+
+        private void grid_CellClick(object sender, DataGridViewCellEventArgs e)
+        {
+            if (e.RowIndex >= 0)
+            {
+                txtItem.Text = Convert.ToString(grid.Rows[e.RowIndex].Cells[0].Value);
+            }
+        }
+
+        private void btnUseEdge_Click(object sender, EventArgs e)
+        {
+            Run(() =>
+            {
+                txtEdgeTag.Text = ItemId();
+                Log("Edge 태그 지정. 다음 감시 시작 때 적용: " + txtEdgeTag.Text);
+            });
+        }
+
+
+        // 기존 연결 비교 툴의 진단 기능. 동일한 계정/프로세스에서 결과를 비교한다.
+        private void LogException(Exception ex)
+        {
+            for (Exception current = ex; current != null; current = current.InnerException)
+            {
+                Log(current.GetType().FullName + " / " +
+                    TagData.Hex(current.HResult) + " / " + current.Message);
+            }
+            Log(ex.ToString());
+        }
+
+        private void LogAssembly(Assembly assembly)
+        {
+            Log("Assembly: " + assembly.FullName);
+            Log("Path: " + assembly.Location);
+            if (!string.IsNullOrEmpty(assembly.Location))
+            {
+                Log("FileVersion: " +
+                    FileVersionInfo.GetVersionInfo(assembly.Location).FileVersion);
+            }
+        }
+
+        private void LogEnvironment()
+        {
+            Log("========== 실행 환경 ==========");
+            Log("Process: " + (Environment.Is64BitProcess ? "x64" : "x86") +
+                " | OS: " + (Environment.Is64BitOperatingSystem ? "64bit" : "32bit"));
+            Log("CLR: " + Environment.Version +
+                " | Apartment: " + Thread.CurrentThread.GetApartmentState());
+            Log("BaseDirectory: " + AppDomain.CurrentDomain.BaseDirectory);
+            try
+            {
+                using (WindowsIdentity identity = WindowsIdentity.GetCurrent())
+                {
+                    WindowsPrincipal principal = new WindowsPrincipal(identity);
+                    Log("Windows user: " + identity.Name);
+                    Log("Administrator: " +
+                        principal.IsInRole(WindowsBuiltInRole.Administrator));
+                }
+                LogAssembly(typeof(OpcServer).Assembly);
+            }
+            catch (Exception ex)
+            {
+                LogException(ex);
+            }
+            Log("================================");
+        }
+
+        private void btnEnvironment_Click(object sender, EventArgs e)
+        {
+            Run(LogEnvironment);
+        }
+
+        private void btnComTest_Click(object sender, EventArgs e)
+        {
+            Run(() =>
+            {
+                // 로컬 COM 객체 생성만 검사. 실제 OPC 인터페이스 접속을 보장하지 않는다.
+                string progId = txtComProgId.Text.Trim();
+                if (progId.Length == 0)
+                {
+                    throw new ArgumentException("COM 테스트 ProgID를 입력하세요.");
+                }
+                object server = null;
+                try
+                {
+                    Log("========== LOCAL COM TEST ==========");
+                    Log("ProgID: " + progId);
+                    Type type = Type.GetTypeFromProgID(progId, false);
+                    if (type == null)
+                    {
+                        Log("GetTypeFromProgID: null");
+                        return;
+                    }
+                    Log("CLSID: " + type.GUID.ToString("B"));
+                    server = Activator.CreateInstance(type);
+                    Log("Activator.CreateInstance: " + (server != null ? "SUCCESS" : "null"));
+                }
+                finally
+                {
+                    if (server != null && Marshal.IsComObject(server))
+                    {
+                        Marshal.ReleaseComObject(server);
+                    }
+                }
+            });
+        }
+
+        private void btnCopyLog_Click(object sender, EventArgs e)
+        {
+            Run(() =>
+            {
+                if (txtLog.TextLength > 0)
+                {
+                    Clipboard.SetText(txtLog.Text);
+                }
+            });
+        }
+
+        private void btnClearLog_Click(object sender, EventArgs e)
+        {
+            txtLog.Clear();
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            _timer.Stop();
+            _driver.DataChanged -= OnDataChanged;
+            try { _driver.Dispose(); }
+            catch (Exception ex) { Log("종료: " + ex.Message); }
+            _timer.Dispose();
+            base.OnFormClosing(e);
+        }
+    }
+}

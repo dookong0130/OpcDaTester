@@ -1,0 +1,5 @@
+[
+  "Channel1.Device1.TestBool",
+  "Channel1.Device1.TestInt",
+  "Channel1.Device1.TestString"
+]
