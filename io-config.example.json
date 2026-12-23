@@ -1,0 +1,107 @@
+{
+  "IOS": [
+    {
+      "groupkey": "DEMO_GROUP_A",
+      "iodata": [
+        {
+          "IOName": "DemoBoolean",
+          "IOProperty": {
+            "dataType": "Boolean",
+            "readOnly": false,
+            "unit": "_",
+            "enumType": "_",
+            "min": "0",
+            "max": "1",
+            "decimalPlaces": 0,
+            "initValue": "0",
+            "aliasType": [
+              "_",
+              "_",
+              "_"
+            ],
+            "indriver": {
+              "name": "DEMO_DRIVER",
+              "args": [
+                "Channel1.Device1.TestBool",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                ""
+              ]
+            }
+          }
+        },
+        {
+          "IOName": "DemoInteger",
+          "IOProperty": {
+            "dataType": "Int32",
+            "readOnly": false,
+            "unit": "_",
+            "enumType": "_",
+            "min": "0",
+            "max": "0",
+            "decimalPlaces": 0,
+            "initValue": "0",
+            "aliasType": [
+              "_",
+              "_",
+              "_"
+            ],
+            "indriver": {
+              "name": "DEMO_DRIVER",
+              "args": [
+                "Channel1.Device1.TestInt",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                ""
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "groupkey": "DEMO_GROUP_B",
+      "iodata": [
+        {
+          "IOName": "DemoText",
+          "IOProperty": {
+            "dataType": "String",
+            "readOnly": true,
+            "unit": "_",
+            "enumType": "_",
+            "min": "0",
+            "max": "0",
+            "decimalPlaces": 0,
+            "initValue": "0",
+            "aliasType": [
+              "_",
+              "_",
+              "_"
+            ],
+            "indriver": {
+              "name": "DEMO_DRIVER",
+              "args": [
+                "Channel1.Device1.TestString",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                ""
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

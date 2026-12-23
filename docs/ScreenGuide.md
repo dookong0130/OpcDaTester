@@ -66,8 +66,8 @@ OPCDA.NET 기반 WinForms 테스트 프로그램의 화면 구성, 버튼 기능
 | 항목 | 기능 |
 |---|---|
 | Browse | 서버에서 ItemID 목록을 조회한다. 기존 후보 목록을 교체하며 이때 태그를 감시 그룹에 등록하지는 않는다. |
-| JSON 가져오기 | 저장된 ItemID 문자열 배열을 현재 목록에 합친다. 동일한 ItemID는 중복 등록하지 않는다. |
-| JSON 저장 | 현재 보유한 전체 후보 목록을 JSON으로 저장한다. 왼쪽 필터에 숨겨진 태그도 포함된다. |
+| JSON 가져오기 | 단순 ItemID 문자열 배열 또는 IOS/iodata IO 설정을 자동 판별하여 목록에 합친다. 중복 ItemID는 하나로 등록한다. |
+| JSON 저장 | 현재 보유한 전체 후보 목록을 ItemID 문자열 배열로 저장한다. 왼쪽 필터에 숨겨진 태그도 포함된다. 원본 IOS 설정의 메타데이터는 저장하지 않는다. |
 | 필터 | 목록을 ItemID 일부 문자열로 검색한다. 대소문자를 구분하지 않으며 서버 Browse를 다시 실행하지 않는다. |
 | 표시 / 전체 | 필터를 적용한 표시 개수와 현재 보유한 전체 태그 개수. |
 | 태그 목록 | 클릭한 태그의 ItemID를 오른쪽 입력란에 복사한다. |
@@ -88,7 +88,65 @@ OPCDA.NET 기반 WinForms 테스트 프로그램의 화면 구성, 버튼 기능
 ]
 ```
 
-실제 서버에 존재하는 ItemID로 바꿔 사용한다. 현장 프로그램에서 사용하는 JSON 설정 구조와 동일한 형식이라는 뜻은 아니다.
+실제 서버에 존재하는 ItemID로 바꿔 사용한다.
+
+### 둘째 형식: IOS / iodata IO 설정
+
+별도 Browse 없이 여러 그룹이 포함된 IO 설정 파일도 가져올 수 있다. 아래는 가상의 테스트 태그로 작성한 구조 예시다. 생략된 속성은 실제 파일에 있어도 된다. 전체 샘플: [io-config.example.json](../io-config.example.json).
+
+```json
+{
+  "IOS": [
+    {
+      "groupkey": "DEMO_GROUP_A",
+      "iodata": [
+        {
+          "IOName": "DemoBoolean",
+          "IOProperty": {
+            "dataType": "Boolean",
+            "readOnly": false,
+            "indriver": {
+              "name": "DEMO_DRIVER",
+              "args": ["Channel1.Device1.TestBool", "", "", "", "", "", "", ""]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "groupkey": "DEMO_GROUP_B",
+      "iodata": [
+        {
+          "IOName": "DemoText",
+          "IOProperty": {
+            "dataType": "String",
+            "readOnly": true,
+            "indriver": {
+              "name": "DEMO_DRIVER",
+              "args": ["Channel1.Device1.TestString", "", "", "", "", "", "", ""]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+| JSON 필드 | 처리 방식 |
+|---|---|
+| IOS | 모든 그룹을 순회한다. |
+| groupkey | 그룹 구분용. ItemID 접두어로 사용하지 않는다. |
+| iodata | 각 그룹의 모든 IO 항목을 순회한다. |
+| IOName | 업무용 논리 이름. OPC ItemID로 사용하지 않는다. |
+| IOProperty.indriver.args[0] | 실제 OPC ItemID. 앞뒤 공백을 제거한 문자열을 후보 목록에 추가한다. |
+| IOProperty.indriver.name | 드라이버 이름을 로그에 출력한다. 별도 서버 연결 또는 그룹별 필터를 자동 생성하지 않는다. |
+| IOProperty.readOnly | true인 ItemID는 현재 연결에서 Write를 차단한다. 동일 주소가 여러 번 나오면 하나라도 true인 경우 차단한다. |
+| 나머지 속성 | 원본 파일에서 읽기만 하며 initValue를 서버에 쓰거나 dataType을 자동 적용하지 않는다. |
+
+가져오기 로그에서 그룹 수, 유효 IO 수, 고유 ItemID 수, 새 태그 수, 읽기 전용 및 잘못된/빈 항목 생략 건수를 확인할 수 있다. 잘못된 JSON 또는 유효 주소가 없는 파일은 오류를 출력하며 기존 목록을 유지한다. 여러 드라이버가 들어 있을 경우 경고가 표시되므로 현재 접속한 서버에 해당하는 태그만 시험한다.
+
+JSON 저장은 단순 ItemID 배열로 내보낸다. 읽기 전용 등의 보호 정보까지 내보내는 기능은 아니다. 재연결 시 원본 IOS 파일을 다시 가져와야 해당 보호가 적용된다.
 
 ## 4. 오른쪽 상단: 개별 Read / Write
 
@@ -102,7 +160,7 @@ OPCDA.NET 기반 WinForms 테스트 프로그램의 화면 구성, 버튼 기능
 | Read 결과 | 개별 Read에서 반환된 값, Quality, Item HRESULT. 감시 표의 DataChanged 값과 별도로 표시한다. |
 | Write 자료형 | Boolean, Int16, UInt16, Int32, UInt32, Int64, UInt64, Single, Double, String, Byte, SByte 중 선택한다. |
 | Write 값 | 선택한 자료형에 맞는 값을 입력한다. Boolean은 true/false/1/0, 실수 소수점은 '.' 사용. |
-| Write 허용 | 오조작 방지용 체크박스. 연결 후 직접 체크해야 Write 버튼이 활성화된다. |
+| Write 허용 | 오조작 방지용 체크박스. 연결 후 직접 체크해야 Write 버튼이 활성화된다. IOS 설정에서 readOnly=true로 가져온 주소는 체크해도 Write를 차단한다. |
 | Write | 확인창에서 Yes를 선택하면 실제 OPC 서버에 Write 요청한다. |
 
 Write 요청 반환값이 성공이어도 DEVICE Read 또는 Quick Client를 통해 실제 값이 반영됐는지 별도로 확인한다. 자동 Write 또는 MES 전송 기능은 없다.
@@ -165,10 +223,10 @@ Write 요청 반환값이 성공이어도 DEVICE Read 또는 Quick Client를 통
 
 ### B. 저장된 태그 목록 방식
 
-1. Browser 방식에서 JSON 저장으로 ItemID 목록을 준비한다(또는 정확한 태그 리스트로 직접 JSON 작성).
+1. Browser 방식에서 JSON 저장으로 ItemID 목록을 준비하거나, 저장된 IOS/iodata IO 설정 파일을 준비한다.
 2. Disconnect 후 Connect.
 3. Browse를 누르지 않고 JSON 가져오기 또는 수동 태그 추가.
-4. 필요한 태그만 선택하여 감시하고 초기값/후속 수신을 확인한다.
+4. 로그에서 가져온 그룹 수와 ItemID 건수를 확인하고 필요한 태그만 선택하여 감시한다. 초기값/후속 수신을 확인한다.
 5. 개별 Read/Write도 Browser 방식과 동일하게 검증한다.
 
 ### C. Rising Edge

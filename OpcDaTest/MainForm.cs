@@ -21,6 +21,9 @@ namespace OpcDaTest
         private readonly OpcDaDriver _driver;
         private readonly BusinessMonitor _business = new BusinessMonitor();
         private readonly HashSet<string> _tags = new HashSet<string>(StringComparer.Ordinal);
+        // 현재 연결에서 JSON의 readOnly=true로 확인된 ItemID에 대한 쓰기 보호.
+        // Browse나 단순 JSON 가져오기로 목록이 바뀌어도 연결 중에는 보호를 유지한다.
+        private readonly HashSet<string> _readOnlyTags = new HashSet<string>(StringComparer.Ordinal);
         private readonly Dictionary<string, DataGridViewRow> _rows =
             new Dictionary<string, DataGridViewRow>(StringComparer.Ordinal);
         private readonly System.Windows.Forms.Timer _timer = new System.Windows.Forms.Timer();
@@ -169,8 +172,9 @@ namespace OpcDaTest
                 finally { Log("Connect elapsed: " + sw.ElapsedMilliseconds + " ms"); }
                 ClearMonitor();
                 _tags.Clear();
+                _readOnlyTags.Clear();
                 RefreshList();
-                Log("Connected. Browse 또는 직접 ItemID를 입력하세요.");
+                Log("Connected. Browse, JSON 가져오기 또는 직접 ItemID를 입력하세요.");
             });
         }
 
@@ -186,6 +190,7 @@ namespace OpcDaTest
                 {
                     ClearMonitor();
                     _tags.Clear();
+                    _readOnlyTags.Clear();
                     RefreshList();
                     chkEnableWrite.Checked = false;
                 }
@@ -256,23 +261,36 @@ namespace OpcDaTest
             {
                 using (OpenFileDialog dlg = new OpenFileDialog())
                 {
-                    dlg.Filter = "JSON tag list (*.json)|*.json";
+                    dlg.Filter = "JSON 태그 목록 또는 IO 설정 (*.json)|*.json";
                     if (dlg.ShowDialog(this) != DialogResult.OK)
                     {
                         return;
                     }
-                    // 형식: ["Channel.Device.TagA","Channel.Device.TagB"]
-                    // Browse 미지원 서버에서도 정확한 ItemID 목록을 불러올 수 있다.
-                    var serializer = new JavaScriptSerializer();
-                    string[] ids = serializer.Deserialize<string[]>(File.ReadAllText(dlg.FileName));
-                    if (ids == null)
-                    {
-                        throw new InvalidDataException("JSON 문자열 배열을 입력하세요.");
-                    }
-                    _tags.UnionWith(ids.Where(id => !string.IsNullOrWhiteSpace(id))
-                        .Select(id => id.Trim()));
+                    // JSON 포맷을 자동 판별하고, 파싱에 성공한 후에만 목록을 갱신한다.
+                    // Browse 미지원 서버에서도 실제 OPC ItemID를 수동 등록할 수 있다.
+                    TagImportResult imported = TagListImporter.Parse(File.ReadAllText(dlg.FileName));
+                    int before = _tags.Count;
+                    _tags.UnionWith(imported.ItemIds);
+                    _readOnlyTags.UnionWith(imported.ReadOnlyIds);
                     RefreshList();
-                    Log("JSON 태그 목록 가져오기 완료.");
+
+                    Log("JSON 가져오기: " + imported.Format +
+                        " | 그룹 " + imported.GroupCount +
+                        " | 유효 IO " + imported.ValidEntries +
+                        " | 고유 ItemID " + imported.ItemIds.Count +
+                        " | 새 태그 " + (_tags.Count - before) +
+                        " | 읽기 전용 " + imported.ReadOnlyIds.Count +
+                        " | 생략 IO " + imported.SkippedEntries +
+                        " | 생략 그룹 " + imported.SkippedGroups);
+                    if (imported.DriverNames.Count > 0)
+                    {
+                        Log("설정 드라이버: " + string.Join(", ", imported.DriverNames.OrderBy(name => name)));
+                    }
+                    if (imported.DriverNames.Count > 1)
+                    {
+                        Log("WARNING: 여러 드라이버 이름이 포함됨. 현재 접속 서버의 태그만 선택하여 시험하세요.");
+                    }
+                    // 가져오기는 후보 목록만 변경한다. 실제 OPC 등록은 감시 버튼에서 수행한다.
                 }
             });
         }
@@ -346,6 +364,14 @@ namespace OpcDaTest
                     return;
                 }
                 string id = ItemId();
+                if (_readOnlyTags.Contains(id))
+                {
+                    // IO 설정에서 읽기 전용으로 지정된 태그는 Write 허용을 체크해도 차단한다.
+                    Log("Write 차단 (JSON readOnly=true): " + id);
+                    MessageBox.Show(this, "IO 설정에서 읽기 전용으로 지정된 태그입니다.",
+                        "Write 차단", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
                 object value = ParseWriteValue();
                 if (MessageBox.Show(this, "테스트 설비인지 확인하세요.\n\n" + id +
                     "\n" + cmbType.Text + " = " + TagData.FormatValue(value) +

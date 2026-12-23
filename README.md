@@ -44,7 +44,9 @@ DLL이 없으면 빌드 단계에서 명확한 오류가 발생하도록 구성�
 - Browse 버튼 → 서버에 등록된 ItemID 후보 목록 조회 (DA 2.x flat browse).
 - 필터 입력으로 목록을 좁힌다. 목록에서 클릭하면 오른쪽 ItemID에 복사된다.
 - Browse 미지원 서버는 정확한 ItemID를 직접 입력 후 **수동 태그 추가**하거나 JSON 태그 목록을 가져온다.
-- JSON 형식은 문자열 배열이며, 실제 업무 프로젝트의 기존 JSON 스키마와는 다를 수 있다. `tags.example.json` 참조.
+- JSON 가져오기는 두 형식을 자동 구분한다. 단순 ItemID 배열은 [tags.example.json](tags.example.json), 여러 IO 그룹이 포함된 IOS/iodata 설정은 [io-config.example.json](io-config.example.json)을 참고한다.
+- IOS 설정의 실제 OPC ItemID는 모든 `IOS[].iodata[].IOProperty.indriver.args[0]`에서 추출한다. 그룹명이나 IOName을 앞에 붙이지 않는다. 빈 주소를 생략하고 중복 ItemID를 제거하며, readOnly=true로 가져온 주소는 현재 연결 동안 Write를 차단한다.
+- 여러 설정 드라이버 이름이 있어도 하나의 현재 접속 서버에서 시험하므로 해당 서버의 태그만 선택한다. 여러 OPC 서버로 자동 분배하지 않는다. JSON 저장은 기존과 같이 ItemID 문자열 배열만 저장한다. 원본 IO 설정/메타데이터는 별도로 보관한다.
 
 ### 2. 개별 Read
 
@@ -100,12 +102,14 @@ OpcDaTest/
   MainForm.Designer.cs      WinForms Designer 화면
   OpcDaDriver.cs            Connect / Browse / Read / Write / RefreshGroup
   TagData.cs                공통 데이터 모델
+  TagListImporter.cs        문자열 배열 / IOS 설정 파싱
   BusinessMonitor.cs        Dictionary 최신값 / Rising Edge
   Lib/                     사용자 제공 DLL
 docs/
   OPC-DA_정리.md            OPC DA 구조, 통신 코드 해설
   ScreenGuide.md            화면/버튼별 사용 설명서
 tags.example.json           수동 등록 예제 (가상의 ItemID)
+io-config.example.json      IOS/iodata 설정 예제 (가상의 ItemID)
 ```
 
 ## 검증 상태와 제한
