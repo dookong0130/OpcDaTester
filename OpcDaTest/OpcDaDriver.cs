@@ -100,7 +100,7 @@ namespace OpcDaTest
             // DA 2.x 방식 전체 Browse. 실제 서버가 지원하지 않으면 실패할 수 있다.
             // Browse가 회신한 후보 ID가 항상 실제 등록 가능한 ID인 것은 아니다.
             int hr = _server.BrowseOPCItemIDs(
-                OPCBROWSETYPE.OPC_FLAT, "", VarEnum.VT_EMPTY,
+                OPCBROWSETYPE.OPC_FLAT, "", typeof(void),
                 (OPCACCESSRIGHTS)0, out nodes);
             _log("Browse HRESULT = " + TagData.Hex(hr));
             Check(hr, "BrowseOPCItemIDs");
