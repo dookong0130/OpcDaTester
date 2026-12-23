@@ -4,6 +4,8 @@ OPCDA.NET 기반 OPC Classic Data Access 테스트용 WinForms 클라이언트. 
 
 OPC-DA 개념과 드라이버 구조에 대한 자세한 설명은 [OPC-DA 실무 정리 문서](docs/OPC-DA_%EC%A0%95%EB%A6%AC.md)를 참고한다.
 
+처음 사용할 때는 [화면 사용 설명서 (버튼/창/테스트 순서)](docs/ScreenGuide.md)를 참고한다.
+
 ## 실행 환경 / 준비
 
 - Windows, Visual Studio 2019 또는 2022의 **.NET 데스크톱 개발** 워크로드
@@ -70,6 +72,8 @@ DLL이 없으면 빌드 단계에서 명확한 오류가 발생하도록 구성�
 - 표에 값, quality, Item HRESULT, **콜백 수신 로컬 시간** 및 최초/후속 업데이트가 표시된다.
 - 처음 접속 시 초기 데이터도 콜백으로 들어올 수 있다. 이후에는 값/quality 변화 등을 기준으로 알림을 받는다.
 - 수신 수, COM 콜백 수, 큐 대기, 누락 및 미매핑 수를 표시한다. UI 표시 타이머(50ms)는 서버의 폴링 주기가 아니다.
+- 통신 로그의 **DataChanged 로그 출력**을 체크하면 ItemID, Value, Quality, HRESULT, 수신 시각, 이벤트 유형을 확인할 수 있다. 기본값은 OFF이다.
+- **태그 로그 필터**는 ItemID의 일부 문자열로 상세 로그만 필터링한다(대소문자 무시, 빈칸은 전체). 초당 최대 200줄로 제한하며 초과분은 생략 건수를 표시한다. 수신 카운트, 표, Rising Edge 처리에는 영향이 없다.
 - 누락/미매핑 발생 시 업무 이벤트 카운트를 중단하고 경고한다. 감시 재시작 및 원인 확인이 필요하다.
 - 감시 중지를 눌러도 접속 및 개별 Read/Write 기능은 유지된다.
 
@@ -100,6 +104,7 @@ OpcDaTest/
   Lib/                     사용자 제공 DLL
 docs/
   OPC-DA_정리.md            OPC DA 구조, 통신 코드 해설
+  ScreenGuide.md            화면/버튼별 사용 설명서
 tags.example.json           수동 등록 예제 (가상의 ItemID)
 ```
 

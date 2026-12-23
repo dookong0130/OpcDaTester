@@ -8,6 +8,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using System.Web.Script.Serialization;
@@ -23,6 +24,11 @@ namespace OpcDaTest
         private readonly Dictionary<string, DataGridViewRow> _rows =
             new Dictionary<string, DataGridViewRow>(StringComparer.Ordinal);
         private readonly System.Windows.Forms.Timer _timer = new System.Windows.Forms.Timer();
+        // 상세 수신 로그는 UI 표시 전용이다. 수신 큐/비즈니스 처리와는 별도로 제한한다.
+        private const int MaxDataLogLinesPerSecond = 200;
+        private readonly Stopwatch _dataLogWindow = Stopwatch.StartNew();
+        private int _dataLogCount;
+        private long _dataLogSkipped;
         private long _received;
         private bool _lossSeen;
         private bool _busy;
@@ -48,14 +54,45 @@ namespace OpcDaTest
 
         private void Log(string message)
         {
-            // 5,000개 이상의 등록 오류 등으로 로그가 계속 커지는 것을 제한한다.
-            if (txtLog.TextLength > 160000)
+            AppendLogText(DateTime.Now.ToString("HH:mm:ss.fff") +
+                "  " + message + Environment.NewLine);
+        }
+
+        // 태그마다 TextBox를 갱신하지 않고 한 번에 추가한다.
+        // 긴 시간 감시해도 화면 로그가 무한정 커지지 않도록 오래된 내용을 삭제한다.
+        private void AppendLogText(string text)
+        {
+            const int maxLogChars = 160000;
+            if (text.Length > maxLogChars)
             {
-                txtLog.Select(0, 80000);
+                text = text.Substring(text.Length - maxLogChars);
+            }
+            int excess = txtLog.TextLength + text.Length - maxLogChars;
+            if (excess > 0)
+            {
+                int trim = Math.Min(txtLog.TextLength, Math.Max(excess, 80000));
+                txtLog.Select(0, trim);
                 txtLog.SelectedText = "";
             }
-            txtLog.AppendText(DateTime.Now.ToString("HH:mm:ss.fff") +
-                "  " + message + Environment.NewLine);
+            txtLog.AppendText(text);
+        }
+
+        // 1초 단위로 상세 출력 제한을 갱신한다. 생략된 줄은 요약만 남긴다.
+        // 실제 OPC 데이터 수신 누락을 의미하지 않는다.
+        private void FlushDataLogWindow()
+        {
+            if (_dataLogWindow.ElapsedMilliseconds < 1000)
+            {
+                return;
+            }
+            if (_dataLogSkipped > 0)
+            {
+                Log("[DataChanged 로그] 출력 제한으로 " + _dataLogSkipped +
+                    "건 생략 (상세 로그만 해당)");
+            }
+            _dataLogCount = 0;
+            _dataLogSkipped = 0;
+            _dataLogWindow.Restart();
         }
 
         // 동기 COM 호출은 같은 STA 스레드에서 순차 실행한다.
@@ -394,7 +431,13 @@ namespace OpcDaTest
 
         private void Timer_Tick(object sender, EventArgs e)
         {
-            if (_busy || !_driver.Watching)
+            if (_busy)
+            {
+                return;
+            }
+            // 감시를 중지해도 이전 출력 제한 요약은 다음 UI 타이머에서 표시한다.
+            FlushDataLogWindow();
+            if (!_driver.Watching)
             {
                 return;
             }
@@ -421,6 +464,11 @@ namespace OpcDaTest
         {
             // 드라이버 → 비즈니스 → 화면. 여러 태그가 한 배열로 올라올 수 있다.
             // Dictionary는 최신값을 관리하고, UI는 초기값/변경값을 구분한다.
+            // DrainChanges에서 UI 스레드로 전달하므로 여기서 컨트롤을 읽어도 안전하다.
+            // 로그 필터는 실제 수신 처리에는 적용하지 않는다.
+            StringBuilder logBatch = chkDataChangedLog.Checked ? new StringBuilder() : null;
+            string logFilter = txtDataChangedLogFilter.Text.Trim();
+
             foreach (TagData data in datas)
             {
                 DataGridViewRow row;
@@ -444,6 +492,40 @@ namespace OpcDaTest
                     row.Cells[5].Value = "Rising Edge";
                     Log("RISING EDGE: " + data.Name + " false -> true");
                 }
+
+                // 최초 수신값과 후속 콜백 데이터 모두 상세 로그로 확인할 수 있다.
+                // 필터가 비어 있으면 모든 감시 태그, 입력하면 일치하는 ItemID만 출력한다.
+                if (logBatch != null &&
+                    data.Name.IndexOf(logFilter, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    if (_dataLogCount < MaxDataLogLinesPerSecond)
+                    {
+                        _dataLogCount++;
+                        // 화면에 표시한 값은 그대로 재사용한다. 긴 값은 로그에서만 축약한다.
+                        string value = Convert.ToString(row.Cells[1].Value);
+                        if (value.Length > 512)
+                        {
+                            value = value.Substring(0, 512) + "...";
+                        }
+                        value = value.Replace("\r", "\\r").Replace("\n", "\\n");
+                        logBatch.Append(data.ReceivedAt.ToString("HH:mm:ss.fff"))
+                            .Append("  [DataChanged] ").Append(data.Name)
+                            .Append(" = ").Append(value)
+                            .Append(" | ").Append(data.QualityText)
+                            .Append(" | ").Append(TagData.Hex(data.Error))
+                            .Append(" | ").Append(row.Cells[5].Value)
+                            .AppendLine();
+                    }
+                    else
+                    {
+                        _dataLogSkipped++;
+                    }
+                }
+            }
+
+            if (logBatch != null && logBatch.Length > 0)
+            {
+                AppendLogText(logBatch.ToString());
             }
         }
 
@@ -567,6 +649,7 @@ namespace OpcDaTest
         private void btnClearLog_Click(object sender, EventArgs e)
         {
             txtLog.Clear();
+            _dataLogSkipped = 0;
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
