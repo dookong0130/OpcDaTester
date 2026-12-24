@@ -185,6 +185,7 @@ namespace OpcDaTest
             this.labelEdge.Size = new Size(100, 24);
             this.labelEdge.Text = "Rising Edge 태그";
             this.txtEdgeTag.Name = "txtEdgeTag";
+            this.txtEdgeTag.TextChanged += this.TagTextChanged;
             this.txtEdgeTag.Location = new Point(122, 86);
             this.txtEdgeTag.Size = new Size(390, 26);
             this.btnUseEdge.Name = "btnUseEdge";
@@ -275,6 +276,8 @@ namespace OpcDaTest
             this.lblCount.Size = new Size(306, 24);
             this.lblCount.Text = "표시 0 / 전체 0";
             this.lstTags.Name = "lstTags";
+            this.lstTags.FormattingEnabled = true;
+            this.lstTags.Format += this.FormatTag;
             this.lstTags.Location = new Point(12, 136);
             this.lstTags.Size = new Size(312, 324);
             this.lstTags.SelectionMode = SelectionMode.MultiExtended;
@@ -295,6 +298,7 @@ namespace OpcDaTest
             this.labelItem.Size = new Size(54, 24);
             this.labelItem.Text = "ItemID";
             this.txtItem.Name = "txtItem";
+            this.txtItem.TextChanged += this.TagTextChanged;
             this.txtItem.Location = new Point(70, 9);
             this.txtItem.Size = new Size(631, 26);
             this.txtItem.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
@@ -349,6 +353,7 @@ namespace OpcDaTest
             this.grid.Size = new Size(844, 324);
             this.grid.Dock = DockStyle.Fill;
             this.grid.ReadOnly = true;
+            this.grid.CellFormatting += this.FormatTagCell;
             this.grid.AllowUserToAddRows = false;
             this.grid.AllowUserToDeleteRows = false;
             this.grid.AllowUserToResizeRows = false;

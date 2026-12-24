@@ -21,6 +21,8 @@ namespace OpcDaTest
         private readonly OpcDaDriver _driver;
         private readonly BusinessMonitor _business = new BusinessMonitor();
         private readonly HashSet<string> _tags = new HashSet<string>(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> _displayNames =
+            new Dictionary<string, string>(StringComparer.Ordinal);
         // 현재 연결에서 JSON의 readOnly=true로 확인된 ItemID에 대한 쓰기 보호.
         // Browse나 단순 JSON 가져오기로 목록이 바뀌어도 연결 중에는 보호를 유지한다.
         private readonly HashSet<string> _readOnlyTags = new HashSet<string>(StringComparer.Ordinal);
@@ -149,9 +151,55 @@ namespace OpcDaTest
             lblConnection.ForeColor = _driver.Connected ? Color.DarkGreen : Color.DimGray;
         }
 
+        /// <summary>가져올 때 지정한 장치 경로만 숨긴다.</summary>
+        /// <param name="id">전체 OPC 주소</param>
+        /// <returns>화면에 표시할 이름 또는 원래 주소</returns>
+        private string DisplayName(string id)
+        {
+            string name;
+            return _displayNames.TryGetValue(id, out name) ? name : id;
+        }
+
+        /// <summary>목록에는 이름만 표시하고 선택값은 전체 주소로 유지한다.</summary>
+        /// <param name="sender">태그 목록</param>
+        /// <param name="e">목록 항목과 표시값</param>
+        private void FormatTag(object sender, ListControlConvertEventArgs e)
+        {
+            e.Value = DisplayName((string)e.ListItem);
+        }
+
+        /// <summary>감시 표의 태그 열에만 표시 이름을 적용한다.</summary>
+        /// <param name="sender">감시 표</param>
+        /// <param name="e">셀 위치와 표시값</param>
+        private void FormatTagCell(object sender, DataGridViewCellFormattingEventArgs e)
+        {
+            if (e.ColumnIndex == colTag.Index && e.Value is string)
+            {
+                e.Value = DisplayName((string)e.Value);
+                e.FormattingApplied = true;
+            }
+        }
+
+        /// <summary>같은 이름의 다른 장치를 구별하도록 선택한 전체 주소를 따로 보관한다.</summary>
+        /// <param name="input">ItemID 또는 Edge 입력란</param>
+        /// <param name="id">선택한 전체 주소</param>
+        private void ShowTag(TextBox input, string id)
+        {
+            input.Text = DisplayName(id);
+            input.Tag = id;
+        }
+
+        /// <summary>직접 입력하면 이전 선택 주소로 통신하지 않도록 연결을 해제한다.</summary>
+        /// <param name="sender">변경된 입력란</param>
+        /// <param name="e">텍스트 변경 이벤트 정보</param>
+        private void TagTextChanged(object sender, EventArgs e)
+        {
+            ((TextBox)sender).Tag = null;
+        }
+
         private string ItemId()
         {
-            string id = txtItem.Text.Trim();
+            string id = txtItem.Tag as string ?? txtItem.Text.Trim();
             if (id.Length == 0)
             {
                 throw new ArgumentException("ItemID를 입력하거나 목록에서 선택하세요.");
@@ -172,6 +220,7 @@ namespace OpcDaTest
                 finally { Log("Connect elapsed: " + sw.ElapsedMilliseconds + " ms"); }
                 ClearMonitor();
                 _tags.Clear();
+                _displayNames.Clear();
                 _readOnlyTags.Clear();
                 RefreshList();
                 Log("Connected. Browse, JSON 가져오기 또는 직접 ItemID를 입력하세요.");
@@ -190,6 +239,7 @@ namespace OpcDaTest
                 {
                     ClearMonitor();
                     _tags.Clear();
+                    _displayNames.Clear();
                     _readOnlyTags.Clear();
                     RefreshList();
                     chkEnableWrite.Checked = false;
@@ -239,7 +289,7 @@ namespace OpcDaTest
         {
             if (lstTags.SelectedItem != null)
             {
-                txtItem.Text = lstTags.SelectedItem.ToString();
+                ShowTag(txtItem, lstTags.SelectedItem.ToString());
             }
         }
 
@@ -271,6 +321,10 @@ namespace OpcDaTest
                     TagImportResult imported = TagListImporter.Parse(File.ReadAllText(dlg.FileName), txtDeviceName.Text);
                     int before = _tags.Count;
                     _tags.UnionWith(imported.ItemIds);
+                    foreach (var entry in imported.DisplayNames)
+                    {
+                        _displayNames[entry.Key] = entry.Value;
+                    }
                     _readOnlyTags.UnionWith(imported.ReadOnlyIds);
                     RefreshList();
 
@@ -367,7 +421,7 @@ namespace OpcDaTest
                 if (_readOnlyTags.Contains(id))
                 {
                     // IO 설정에서 읽기 전용으로 지정된 태그는 Write 허용을 체크해도 차단한다.
-                    Log("Write 차단 (JSON readOnly=true): " + id);
+                    Log("Write 차단 (JSON readOnly=true): " + DisplayName(id));
                     MessageBox.Show(this, "IO 설정에서 읽기 전용으로 지정된 태그입니다.",
                         "Write 차단", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
@@ -406,7 +460,7 @@ namespace OpcDaTest
             {
                 try { _driver.StopWatch(); }
                 finally { ClearMonitor(); }
-                _business.EdgeTag = txtEdgeTag.Text.Trim();
+                _business.EdgeTag = txtEdgeTag.Tag as string ?? txtEdgeTag.Text.Trim();
                 string[] registered = _driver.StartWatch(ids, (int)numRate.Value);
                 grid.SuspendLayout();
                 try
@@ -516,7 +570,7 @@ namespace OpcDaTest
                 if (edge && !_driver.HasWatchLoss)
                 {
                     row.Cells[5].Value = "Rising Edge";
-                    Log("RISING EDGE: " + data.Name + " false -> true");
+                    Log("RISING EDGE: " + DisplayName(data.Name) + " false -> true");
                 }
 
                 // 최초 수신값과 후속 콜백 데이터 모두 상세 로그로 확인할 수 있다.
@@ -535,7 +589,7 @@ namespace OpcDaTest
                         }
                         value = value.Replace("\r", "\\r").Replace("\n", "\\n");
                         logBatch.Append(data.ReceivedAt.ToString("HH:mm:ss.fff"))
-                            .Append("  [DataChanged] ").Append(data.Name)
+                            .Append("  [DataChanged] ").Append(DisplayName(data.Name))
                             .Append(" = ").Append(value)
                             .Append(" | ").Append(data.QualityText)
                             .Append(" | ").Append(TagData.Hex(data.Error))
@@ -559,7 +613,7 @@ namespace OpcDaTest
         {
             if (e.RowIndex >= 0)
             {
-                txtItem.Text = Convert.ToString(grid.Rows[e.RowIndex].Cells[0].Value);
+                ShowTag(txtItem, Convert.ToString(grid.Rows[e.RowIndex].Cells[0].Value));
             }
         }
 
@@ -567,7 +621,7 @@ namespace OpcDaTest
         {
             Run(() =>
             {
-                txtEdgeTag.Text = ItemId();
+                ShowTag(txtEdgeTag, ItemId());
                 Log("Edge 태그 지정. 다음 감시 시작 때 적용: " + txtEdgeTag.Text);
             });
         }

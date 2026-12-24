@@ -47,6 +47,7 @@ DLL이 없으면 빌드 단계에서 명확한 오류가 발생하도록 구성�
 - JSON 가져오기는 두 형식을 자동 구분한다. 단순 ItemID 배열은 [tags.example.json](tags.example.json), 여러 IO 그룹이 포함된 IOS/iodata 설정은 [io-config.example.json](io-config.example.json)을 참고한다.
 - 배열이나 객체의 마지막 항목 뒤에 붙은 쉼표는 줄바꿈이나 공백이 있어도 가져올 때 자동으로 보정한다. 문자열 안의 쉼표와 원본 파일은 그대로 유지한다.
 - JSON 가져오기 전에 **DeviceName**에 `Channel1.Device1`을 입력하면 `TestBool`이 `Channel1.Device1.TestBool`로 등록된다. 같은 접두사는 중복해서 붙이지 않는다. 다른 장치의 전체 주소가 들어 있는 파일은 입력란을 비우고 가져온다. 입력값 변경은 이미 등록한 태그에 영향을 주지 않는다.
+- 목록, 감시 표, 선택한 ItemID와 Edge 입력란에는 장치 경로를 제외한 태그 이름만 표시한다. 같은 이름의 태그는 전체 주소로 필터링할 수 있다. 직접 입력할 때는 전체 주소를 사용하고, 쓰기 확인창에서는 대상 장치까지 확인한다. JSON 저장에는 전체 주소를 사용한다.
 - IOS 설정의 실제 OPC ItemID는 모든 `IOS[].iodata[].IOProperty.indriver.args[0]`에서 추출한다. 그룹명이나 IOName을 앞에 붙이지 않는다. 빈 주소를 생략하고 중복 ItemID를 제거하며, readOnly=true로 가져온 주소는 현재 연결 동안 Write를 차단한다.
 - 여러 설정 드라이버 이름이 있어도 하나의 현재 접속 서버에서 시험하므로 해당 서버의 태그만 선택한다. 여러 OPC 서버로 자동 분배하지 않는다. JSON 저장은 기존과 같이 ItemID 문자열 배열만 저장한다. 원본 IO 설정/메타데이터는 별도로 보관한다.
 

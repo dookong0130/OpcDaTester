@@ -10,6 +10,7 @@ namespace OpcDaTest
     internal sealed class TagImportResult
     {
         public readonly HashSet<string> ItemIds = new HashSet<string>(StringComparer.Ordinal);
+        public readonly Dictionary<string, string> DisplayNames = new Dictionary<string, string>(StringComparer.Ordinal);
         public readonly HashSet<string> ReadOnlyIds = new HashSet<string>(StringComparer.Ordinal);
         public readonly HashSet<string> DriverNames = new HashSet<string>(StringComparer.Ordinal);
         public string Format;
@@ -175,9 +176,17 @@ namespace OpcDaTest
                 return false;
             }
             id = id.Trim();
-            if (prefix.Length > 0 && !id.StartsWith(prefix, StringComparison.Ordinal))
+            if (prefix.Length > 0)
             {
-                id = prefix + id;
+                if (!id.StartsWith(prefix, StringComparison.Ordinal))
+                {
+                    id = prefix + id;
+                }
+                // 태그 이름 자체에 포함된 점은 그대로 유지한다.
+                if (id.Length > prefix.Length)
+                {
+                    result.DisplayNames[id] = id.Substring(prefix.Length);
+                }
             }
             result.ItemIds.Add(id);
             result.ValidEntries++;
