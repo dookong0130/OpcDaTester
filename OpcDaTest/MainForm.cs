@@ -45,7 +45,7 @@ namespace OpcDaTest
             _driver.DataChanged += OnDataChanged;
             cmbSource.Items.AddRange(new object[] { "DEVICE", "CACHE" });
             cmbSource.SelectedIndex = 0;
-            cmbType.Items.AddRange(new object[] { "Boolean", "Int16", "UInt16", "Int32",
+            cmbType.Items.AddRange(new object[] { "Boolean", "Int16", "UInt16", "WORD", "Int32",
                 "UInt32", "DWORD", "Int64", "UInt64", "Single", "Double", "String", "Byte", "SByte" });
             cmbType.SelectedIndex = 0;
 
@@ -391,6 +391,7 @@ namespace OpcDaTest
                     if (text.Trim() == "0") { return false; }
                     return bool.Parse(text.Trim());
                 case "Int16": return short.Parse(text, culture);
+                case "WORD":
                 case "UInt16": return ushort.Parse(text, culture);
                 case "Int32": return int.Parse(text, culture);
                 case "DWORD":
