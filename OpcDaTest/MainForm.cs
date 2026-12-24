@@ -268,7 +268,7 @@ namespace OpcDaTest
                     }
                     // JSON 포맷을 자동 판별하고, 파싱에 성공한 후에만 목록을 갱신한다.
                     // Browse 미지원 서버에서도 실제 OPC ItemID를 수동 등록할 수 있다.
-                    TagImportResult imported = TagListImporter.Parse(File.ReadAllText(dlg.FileName));
+                    TagImportResult imported = TagListImporter.Parse(File.ReadAllText(dlg.FileName), txtDeviceName.Text);
                     int before = _tags.Count;
                     _tags.UnionWith(imported.ItemIds);
                     _readOnlyTags.UnionWith(imported.ReadOnlyIds);

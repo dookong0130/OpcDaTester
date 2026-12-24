@@ -24,8 +24,17 @@ namespace OpcDaTest
         // 기본 JavaScriptSerializer 크기 제한을 높여 수천 개 IO 설정도 불러올 수 있게 한다.
         private const int MaxJsonChars = 32 * 1024 * 1024;
 
-        public static TagImportResult Parse(string json)
+        /// <summary>JSON에서 태그 주소와 읽기 전용 목록을 추출한다.</summary>
+        /// <param name="json">태그 배열 또는 IO 설정 문자열</param>
+        /// <param name="deviceName">가져오는 주소 앞에 붙일 선택적 장치 경로</param>
+        /// <returns>장치 경로가 반영된 태그 및 가져오기 통계</returns>
+        public static TagImportResult Parse(string json, string deviceName = null)
         {
+            string prefix = (deviceName ?? string.Empty).Trim().TrimEnd('.');
+            if (prefix.Length > 0)
+            {
+                prefix += ".";
+            }
             var serializer = new JavaScriptSerializer { MaxJsonLength = MaxJsonChars };
             object root = serializer.DeserializeObject(NormalizeTrailingCommas(json));
             var result = new TagImportResult();
@@ -37,7 +46,7 @@ namespace OpcDaTest
                 result.Format = "ItemID 배열";
                 foreach (object value in simple)
                 {
-                    AddItem(result, value as string, false);
+                    AddItem(result, value as string, false, prefix);
                 }
             }
             else
@@ -71,7 +80,7 @@ namespace OpcDaTest
                         object readOnly = Get(property, "readOnly");
 
                         // readOnly=true인 주소는 Write 보호 목록에도 넣는다.
-                        if (AddItem(result, id, readOnly is bool && (bool)readOnly))
+                        if (AddItem(result, id, readOnly is bool && (bool)readOnly, prefix))
                         {
                             string name = Get(driver, "name") as string;
                             result.DriverNames.Add(string.IsNullOrWhiteSpace(name)
@@ -157,7 +166,8 @@ namespace OpcDaTest
             return map != null && map.TryGetValue(key, out value) ? value : null;
         }
 
-        private static bool AddItem(TagImportResult result, string id, bool readOnly)
+        // 중복 제거와 쓰기 보호에 동일한 최종 주소를 사용한다.
+        private static bool AddItem(TagImportResult result, string id, bool readOnly, string prefix)
         {
             if (string.IsNullOrWhiteSpace(id))
             {
@@ -165,6 +175,10 @@ namespace OpcDaTest
                 return false;
             }
             id = id.Trim();
+            if (prefix.Length > 0 && !id.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                id = prefix + id;
+            }
             result.ItemIds.Add(id);
             result.ValidEntries++;
             if (readOnly)
