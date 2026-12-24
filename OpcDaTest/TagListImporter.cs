@@ -27,7 +27,7 @@ namespace OpcDaTest
         public static TagImportResult Parse(string json)
         {
             var serializer = new JavaScriptSerializer { MaxJsonLength = MaxJsonChars };
-            object root = serializer.DeserializeObject(json);
+            object root = serializer.DeserializeObject(NormalizeTrailingCommas(json));
             var result = new TagImportResult();
 
             // 기존 형식: ["Channel.Device.TagA", "Channel.Device.TagB"]
@@ -86,6 +86,67 @@ namespace OpcDaTest
                 throw new InvalidDataException("유효한 OPC ItemID가 없습니다. IO 설정에서는 indriver.args[0]을 확인하세요.");
             }
             return result;
+        }
+
+        /// <summary>문자열 밖에서 배열과 객체의 마지막 쉼표만 공백으로 바꾼다.</summary>
+        /// <param name="json">파일에서 읽은 원본 JSON 문자열</param>
+        /// <returns>문자 위치를 유지한 JSON 또는 보정이 필요 없는 원본</returns>
+        private static string NormalizeTrailingCommas(string json)
+        {
+            if (string.IsNullOrEmpty(json) || json.Length > MaxJsonChars)
+            {
+                return json;
+            }
+
+            char[] corrected = null;
+            char quote = '\0';
+            char previous = '\0';
+            for (int i = 0; i < json.Length; i++)
+            {
+                char current = json[i];
+                if (quote != '\0')
+                {
+                    // 이스케이프된 따옴표와 역슬래시는 문자열 경계로 해석하지 않는다.
+                    if (current == '\\')
+                    {
+                        i++;
+                    }
+                    else if (current == quote)
+                    {
+                        quote = '\0';
+                    }
+                    continue;
+                }
+
+                if (char.IsWhiteSpace(current))
+                {
+                    continue;
+                }
+                if (current == '"' || current == '\'')
+                {
+                    quote = current;
+                }
+                else if (current == ',' && previous != ',' && previous != '[' &&
+                         previous != '{' && previous != ':' && previous != '\0')
+                {
+                    int next = i + 1;
+                    while (next < json.Length && char.IsWhiteSpace(json[next]))
+                    {
+                        next++;
+                    }
+
+                    if (next < json.Length && (json[next] == ']' || json[next] == '}'))
+                    {
+                        if (corrected == null)
+                        {
+                            corrected = json.ToCharArray();
+                        }
+                        corrected[i] = ' ';
+                    }
+                }
+                previous = current;
+            }
+            return corrected == null ? json : new string(corrected);
         }
 
         // JSON에 없는 필드 또는 잘못된 타입은 null로 처리한다.
