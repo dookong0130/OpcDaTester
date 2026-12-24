@@ -35,6 +35,22 @@ NetApi 버전은 접속/해제 및 진단 전용이며, Browse/Read/Write/DataCh
 
 DLL이 없으면 빌드 단계에서 명확한 오류가 발생하도록 구성했다. DLL은 Git에 포함하지 말 것. 외부 NuGet 패키지는 사용하지 않는다.
 
+## 솔루션 선택과 빌드 확인
+
+| 확인할 내용 | 솔루션 | 연결 입력값 |
+| --- | --- | --- |
+| 태그 조회, 개별 읽기·쓰기, 변경 감시 | [OpcDaTest.sln](OpcDaTest.sln) | 서버 ProgID |
+| 다른 SDK로 접속 결과 비교 | [NetApiConnectionTest.sln](NetApiConnectionTest.sln) | opcda:// 형식의 URL |
+
+Visual Studio 개발자 명령 프롬프트에서 저장소 루트로 이동해 필요한 솔루션을 빌드한다. 아래 예시는 Any CPU 기준이다. 실행 파일은 각각 `OpcDaTest/bin/AnyCPU/Debug/OpcDaTest.exe`와 `NetApiTest/bin/AnyCPU/Debug/NetApiTest.exe`다.
+
+```bat
+msbuild OpcDaTest.sln /t:Build /p:Configuration=Debug /p:Platform="Any CPU"
+msbuild NetApiConnectionTest.sln /t:Build /p:Configuration=Debug /p:Platform="Any CPU"
+```
+
+처음에는 로컬 시뮬레이터에서 **환경 확인 → Connect → 테스트 태그 선택 → DEVICE Read → 감시 시작 → 감시 중지 → Disconnect** 순으로 확인한다. 이 과정에는 Write 권한이 필요 없다. 등록과 콜백 처리 방식은 [설계 문서](DESIGN.md)를 참조한다.
+
 ## 사용 방법
 
 ### 1. 연결과 Browse
@@ -51,6 +67,12 @@ DLL이 없으면 빌드 단계에서 명확한 오류가 발생하도록 구성�
 - IOS 설정의 실제 OPC ItemID는 모든 `IOS[].iodata[].IOProperty.indriver.args[0]`에서 추출한다. 그룹명이나 IOName을 앞에 붙이지 않는다. 빈 주소를 생략하고 중복 ItemID를 제거하며, readOnly=true로 가져온 주소는 현재 연결 동안 Write를 차단한다.
 - 여러 설정 드라이버 이름이 있어도 하나의 현재 접속 서버에서 시험하므로 해당 서버의 태그만 선택한다. 여러 OPC 서버로 자동 분배하지 않는다. JSON 저장은 기존과 같이 ItemID 문자열 배열만 저장한다. 원본 IO 설정/메타데이터는 별도로 보관한다.
 
+**목록을 저장하기 전에 확인할 점**
+
+- Browse에 성공하면 현재 태그 목록을 조회 결과로 교체한다. 수동 추가한 목록을 보관하려면 먼저 JSON으로 저장한다.
+- 필터는 화면에만 적용된다. 표시 목록 감시는 필터 결과를 사용하지만 JSON 저장은 전체 목록을 정렬해 내보낸다. 기본 파일명은 `tags.local.json`이다.
+- 가져오기 한도는 33,554,432자다. 저장한 문자열 배열에는 읽기 전용 정보가 없다. 새 연결에서 보호 규칙을 다시 적용하려면 원본 IOS 설정을 가져온다.
+
 ### 2. 개별 Read
 
 1. ItemID 선택 (또는 직접 입력).
@@ -64,7 +86,7 @@ DLL이 없으면 빌드 단계에서 명확한 오류가 발생하도록 구성�
 - 타입에서 `WORD`를 선택하면 `UInt16`과 동일하게 0부터 65535까지의 10진 정수를 입력할 수 있다. 서버의 태그 타입과 주소 범위는 변경되지 않는다.
 - 타입에서 `DWORD`를 선택하면 `UInt32`와 동일하게 0부터 4294967295까지의 10진 정수를 입력할 수 있다.
 
-- 테스트용 읽기/쓰기 가능 태그만 사용한다. 실제 운영 설비에는 검증 없이 쓰지 않는다.
+- 테스트용 읽기/쓰기 가능 태그만 사용한다. 실제 운영 설비에는 명시적인 승인 없이 쓰지 않는다.
 - ItemID 선택 → 자료형 선택 → 값 입력 → Write 허용 체크 → Write → 확인창 Yes.
 - Boolean은 true/false 또는 1/0을 허용한다. 실수는 소수점 '.'을 사용한다.
 - HRESULT 0이 정상 반환되어도 DEVICE Read 또는 Quick Client로 실제 값이 반영되었는지 확인한다.
@@ -96,6 +118,15 @@ DLL이 없으면 빌드 단계에서 명확한 오류가 발생하도록 구성�
 
 이 기능은 학습용으로 하나의 Boolean 태그만 비교한다. 업무에서는 재접속 복구/작업 ID/ACK 등을 별도로 설계해야 한다.
 
+## 문제 해결
+
+| 증상 | 확인 순서 |
+| --- | --- |
+| 참조 DLL을 찾지 못함 | 선택한 솔루션의 Lib 경로와 파일명을 확인한다. 두 SDK는 서로 대체되지 않는다. |
+| COM Test 성공 후 Connect 실패 | COM 생성과 OPC 접속은 별도 단계다. 실제 프로세스 비트수와 ProgID, 서버 실행 상태, HRESULT를 확인한다. |
+| Read는 되지만 감시 표가 비어 있음 | 감시 대상과 필터, 등록 성공 개수, 실제 적용된 UpdateRate, 콜백 수를 확인한다. 개별 Read는 감시 표를 채우지 않는다. |
+| 누락 또는 미매핑 수 증가 | 에지 횟수를 신뢰하지 말고 태그 수와 갱신 빈도를 줄여 감시를 재시작한다. 누락된 값이 복원되지는 않는다. |
+
 ## 파일 구조
 
 ```
@@ -121,7 +152,7 @@ io-config.example.json      IOS/iodata 설정 예제 (가상의 ItemID)
 ## 검증 상태와 제한
 
 - 이 소스는 공개 OPCDA.NET 레퍼런스와 확인된 API 호출 구조를 바탕으로 작성했다.
-- 작성 환경은 Linux이며 Windows WinForms, OPC DA COM 서버, 실제 OpcDaNet 6.5.0.0 DLL과 .NET Framework 컴파일러가 없다. **실제 빌드 및 통신 동작은 Windows에서 확인해야 한다.** SDK 배포판 간 API 차이가 있으면 해당 DLL의 실제 시그니처에 맞춰 수정한다.
+- Windows에서 Visual Studio 2022 MSBuild와 로컬 참조 DLL로 두 솔루션의 Debug / Any CPU 빌드를 확인했다. 이 결과는 x86 및 x64 개별 빌드, COM 등록, 실제 서버 접속이나 태그 송수신을 보증하지 않는다.
 - OPC 호출은 단순한 구조를 위해 STA UI 스레드에서 동기 실행한다. 서버 응답이 느리거나 수천 개 등록 시 UI가 대기할 수 있다. 생산 프로그램에서는 STA 작업자 스레드와 재연결/타임아웃 전략을 별도로 설계한다.
 - 데이터 콜백은 수신 큐에 저장하고 UI 타이머가 처리하여 COM 호출 및 UI 접근을 분리했다. 테스트 용도이므로 큐 최대 50,000개를 제한하며, 이 제한 이후 누락이 발생할 수 있다. 이 툴을 무손실 설비 이벤트 기록이나 실제 제어 로직으로 사용하지 않는다.
 - 하나의 감시 그룹으로 UpdateRate를 비교한다. 여러 그룹을 동시에 관리하는 생산용 구조나 자동 재연결, DCOM 원격 보안 설정, MES 프로토콜은 구현하지 않았다.
