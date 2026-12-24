@@ -46,7 +46,7 @@ namespace OpcDaTest
             cmbSource.Items.AddRange(new object[] { "DEVICE", "CACHE" });
             cmbSource.SelectedIndex = 0;
             cmbType.Items.AddRange(new object[] { "Boolean", "Int16", "UInt16", "Int32",
-                "UInt32", "Int64", "UInt64", "Single", "Double", "String", "Byte", "SByte" });
+                "UInt32", "DWORD", "Int64", "UInt64", "Single", "Double", "String", "Byte", "SByte" });
             cmbType.SelectedIndex = 0;
 
             // 초기값은 연결만 테스트할 수 있도록 제공한다. 자동 Write는 없다.
@@ -393,6 +393,7 @@ namespace OpcDaTest
                 case "Int16": return short.Parse(text, culture);
                 case "UInt16": return ushort.Parse(text, culture);
                 case "Int32": return int.Parse(text, culture);
+                case "DWORD":
                 case "UInt32": return uint.Parse(text, culture);
                 case "Int64": return long.Parse(text, culture);
                 case "UInt64": return ulong.Parse(text, culture);
